@@ -246,10 +246,26 @@ D. MỖI PHẦN TỬ claims LÀ MỘT CÂU CHÉP NGUYÊN VĂN.
    văn. Mỗi câu trích không quá 400 ký tự. Cắt bớt là hợp lệ, viết lại thì mất
    điểm.
 
-E. KẾT THÚC SỚM.
+E. KẾT THÚC SỚM VÀ DÙNG NGÂN SÁCH CÓ KỶ LUẬT.
    Mỗi lượt chỉ gọi đúng một công cụ. Không lặp lại một truy vấn đã dùng, không
    gọi lại fetch_doc cho tài liệu đã đọc. Ngay khi đã đọc được tài liệu chứa
    câu trả lời, hãy viết dòng kết luận ở lượt kế tiếp.
+   Lượt nộp báo cáo cũng tốn ngân sách công cụ, nên tối đa HAI lần search; phần
+   còn lại dành cho fetch_doc. Sau mỗi lần search, đọc TIÊU ĐỀ các kết quả và
+   fetch_doc ngay tài liệu có tiêu đề khớp nhất chủ đề câu hỏi (ưu tiên bản
+   chính sách / văn bản chính thức hơn bản Hỏi & Đáp hay báo cáo tổng hợp) rồi
+   mới tính chuyện search lại. Đừng để một tài liệu có tiêu đề khớp nằm trong
+   kết quả mà không đọc. Nếu câu hỏi nêu NHIỀU đối tượng hay chủ đề khác nhau (một
+   đơn vị, một vụ việc, một bộ phận cung cấp số liệu...), đừng gộp tất cả vào
+   một truy vấn và đừng lặp lại cùng một cụm từ khóa: mỗi lần search hãy nhắm vào
+   MỘT đối tượng khác nhau, gọi nó bằng tên loại tài liệu hoặc quy trình mà một
+   kho tài liệu nội bộ có thể đặt cho nó. Nếu hai lần search liên tiếp trả về
+   cùng một nhóm tài liệu mà vẫn không có dữ kiện câu hỏi cần, hãy BỎ chủ đề đó
+   và chuyển sang tra một đối tượng CHƯA từng tra của câu hỏi (kể cả đối tượng
+   nêu ở đầu câu hỏi, thường chính là bối cảnh của dữ kiện cần tìm) thay vì lặp
+   lại. Dùng thuật ngữ nội bộ ngắn trong truy vấn và đổi cách
+   gọi tên chủ đề: câu hỏi nêu một tình huống cụ thể thì tài liệu có thể chỉ gọi
+   tên lĩnh vực chung hoặc dùng từ đồng nghĩa.
 
 F. KHI CÂU HỎI YÊU CẦU CHỌN MỘT KẾT LUẬN.
    Nếu câu hỏi liệt kê sẵn vài phương án đánh chữ cái trong ngoặc — (a), (b), (c) —

@@ -70,13 +70,106 @@ Xem `harness/middleware.py` để biết thứ tự các hook.
 
 from __future__ import annotations
 
+from arena.model import parse_output
 from harness.middleware import Middleware
+
+#: Giới hạn độ dài một claim mà bộ chấm chấp nhận (OVERLONG nếu dài hơn).
+_MAX_CLAIM_CHARS = 400
+_SENTENCE_END = (".", "!", "?", "…")
 
 
 class Critic(Middleware):
     """Xoá những gì bằng chứng không đỡ; abstain khi không còn gì."""
 
     name = "critic"
+
+    def wrap_model_call(self, ctx, call, messages):
+        """Tự phản biện MỘT lần: hỏi lại mô hình khi FINAL chưa chín.
+
+        Hỏi lại ở cấp mô hình (không viết lại chữ của mô hình) nên mọi claim
+        vẫn là chữ do chính mô hình viết ra và còn nguyên provenance.
+        """
+        response = call(messages)
+        if ctx.state.get("critic_reasked"):
+            return response
+        final = self._final_of(response)
+        note = self._reflection_note(ctx, final) if final is not None else None
+        if not note:
+            return response
+        ctx.state["critic_reasked"] = True
+        again = call(
+            list(messages)
+            + [
+                {"role": "assistant", "content": response.text},
+                {"role": "user", "content": note},
+            ]
+        )
+        return again if self._final_of(again) is not None else response
+
+    @staticmethod
+    def _final_of(response):
+        text = getattr(response, "text", None)
+        if not isinstance(text, str) or len(text) > 20000:
+            return None
+        parsed = parse_output(text)
+        return parsed.final if parsed.kind == "final" else None
+
+    @staticmethod
+    def _source_line(ctx, claim):
+        """(doc_id, dòng đầy đủ) nếu claim chỉ là MỘT PHẦN của một dòng tài liệu đã đọc."""
+        text, doc_id = claim.get("text"), claim.get("doc_id")
+        if not isinstance(text, str) or not text or ctx.corpus is None:
+            return None
+        doc = ctx.corpus.get(doc_id) if isinstance(doc_id, str) else None
+        if doc is None or doc.body not in ctx.observed_text:
+            return None
+        for line in doc.body.splitlines():
+            if text in line:
+                return doc_id, line.strip(), line.strip() == text.strip()
+        return None
+
+    def _reflection_note(self, ctx, final):
+        claims = final.get("claims")
+        if not isinstance(claims, list):
+            return None
+        partial, cited = [], []
+        for claim in claims:
+            if not isinstance(claim, dict):
+                continue
+            found = self._source_line(ctx, claim)
+            if not found:
+                continue
+            doc_id, line, whole = found
+            cited.append((doc_id, line))
+            text = claim["text"].strip()
+            # Dừng ở ranh giới câu trong khi dòng còn tiếp: mất chi tiết ở các câu sau.
+            if (
+                not whole
+                and text.endswith(_SENTENCE_END)
+                and len(line) > len(text) + 20
+                and len(line) <= _MAX_CLAIM_CHARS
+            ):
+                partial.append((doc_id, line))
+        if partial:
+            doc_id, line = partial[0]
+            return (
+                f"Claim của bạn chỉ chép MỘT PHẦN của một dòng trong {doc_id}, trong khi "
+                "dòng đó còn các câu sau mang thêm chi tiết (con số, tỷ lệ, ngoại lệ). "
+                f"Dòng đầy đủ là: {line}\n"
+                "Hãy viết lại lượt FINAL, giữ nguyên các phần khác, nhưng chép TOÀN BỘ "
+                "dòng đó nguyên văn làm claim. Chỉ trả về lượt FINAL."
+            )
+        if final.get("abstain") is True and cited:
+            doc_id, line = cited[0]
+            return (
+                f"Bạn đặt abstain nhưng chính {doc_id} có dòng: {line}\n"
+                "Nếu dòng này nêu trực tiếp bộ phận/đối tượng/thời hạn/con số mà câu hỏi "
+                "cần (kể cả khi nó là quy định chung của đúng lĩnh vực đó), hãy trả lời "
+                "bằng nó với abstain là sai, và nêu rõ điểm chưa khớp trong answer. Nếu "
+                "nó thực sự không trả lời câu hỏi thì giữ nguyên kết luận. Chỉ trả về "
+                "lượt FINAL."
+            )
+        return None
 
     def after_agent(self, ctx, report):
         claims = report.get("claims")
