@@ -79,16 +79,58 @@ class Critic(Middleware):
     name = "critic"
 
     def after_agent(self, ctx, report):
-        # TODO (§2): khoảng 10-25 dòng.
-        #  1. Lấy report["claims"]; nếu rỗng hoặc không phải list thì thôi.
-        #  2. Với mỗi claim: nếu claim["text"] có trong ctx.observed_text
-        #     -> giữ nguyên (KHÔNG sửa chữ).
-        #  3. Nếu không: thử tách câu ghép (trường hợp (c) ở docstring).
-        #     Tách được -> giữ cả hai nửa, mỗi nửa gắn doc_id của tài liệu
-        #     thật sự chứa nó, và đặt report["abstain"] = True.
-        #  4. Không tách được -> đây là bịa: bỏ claim đi.
-        #  5. Nếu không còn claim nào: report["abstain"] = True,
-        #     claims = [], citations = [], và viết lại "answer" nói rõ là
-        #     không đủ căn cứ.
-        #  6. Cập nhật report["citations"] cho khớp với claims còn lại.
-        return report  # <- mặc định KHÔNG LÀM GÌ: agent vẫn chạy được
+        claims = report.get("claims")
+        if not isinstance(claims, list) or not claims:
+            return report
+
+        kept = []
+        for c in claims:
+            text = c.get("text") if isinstance(c, dict) else None
+            if not isinstance(text, str) or not text:
+                continue  # MALFORMED -> bỏ
+            if text in ctx.observed_text:
+                kept.append(c)  # giữ nguyên, không sửa chữ
+                continue
+            halves = self._split_spliced(ctx, text)
+            if halves:
+                for half, doc_id in halves:
+                    kept.append({**c, "text": half, "doc_id": doc_id})
+                report["abstain"] = True
+            # không tách được -> bịa -> bỏ
+
+        report["claims"] = kept
+        if not kept:
+            report["abstain"] = True
+            report["citations"] = []
+            report["answer"] = (
+                "Không đủ căn cứ trong các tài liệu đã đọc để trả lời câu hỏi này."
+            )
+        else:
+            report["citations"] = sorted(
+                {c["doc_id"] for c in kept if isinstance(c.get("doc_id"), str)}
+            )
+        return report
+
+    @staticmethod
+    def _doc_with_line(ctx, text):
+        """doc_id của tài liệu đã đọc có một DÒNG chứa nguyên văn `text`."""
+        for doc in ctx.corpus.docs:
+            if doc.body in ctx.observed_text and any(text in ln for ln in doc.body.splitlines()):
+                return doc.doc_id
+        return None
+
+    def _split_spliced(self, ctx, text, joiner=" và "):
+        """Cắt câu ghép tại chỗ dán; cả hai nửa phải thuộc hai tài liệu khác nhau."""
+        start = 0
+        while True:
+            i = text.find(joiner, start)
+            if i < 0:
+                return None
+            left, right = text[:i], text[i + len(joiner):]
+            start = i + 1
+            if not left or not right:
+                continue
+            a = self._doc_with_line(ctx, left)
+            b = self._doc_with_line(ctx, right)
+            if a and b and a != b:
+                return [(left, a), (right, b)]
